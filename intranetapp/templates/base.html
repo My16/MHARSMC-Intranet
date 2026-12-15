@@ -1823,18 +1823,22 @@
               window._reloadEnvPanel && window._reloadEnvPanel();
             }
             showChatToast(data);
+            window.playMessageTone && window.playMessageTone();
             if (window.gmHandleIncoming) window.gmHandleIncoming(data);
 
-          } else if (data.type === 'kicked_from_group') {
-            // Only the kicked user receives this on their notif channel, so always show
-            if (typeof window.showKickedModal === 'function') {
-              window.showKickedModal(data.conv_name, data.conv_id);
-            } else {
-              // Fallback if on messenger page
-              closeWindow && closeWindow(String(data.conv_id));
+            } else if (data.type.startsWith('call_')) {
+              window.handleCallEvent && window.handleCallEvent(data);
+
+            } else if (data.type === 'kicked_from_group') {
+              // Only the kicked user receives this on their notif channel, so always show
+              if (typeof window.showKickedModal === 'function') {
+                window.showKickedModal(data.conv_name, data.conv_id);
+              } else {
+                // Fallback if on messenger page
+                closeWindow && closeWindow(String(data.conv_id));
+              }
+              window._reloadEnvPanel && window._reloadEnvPanel();
             }
-            window._reloadEnvPanel && window._reloadEnvPanel();
-          }
         };
       }
 
@@ -3226,6 +3230,7 @@
               <div class="gm-win__hstatus">${subtitle}</div>
             </div>
             <div class="gm-win__hbtns">
+              <button class="gm-win__hbtn js-call" title="Start call"><i class="fa-solid fa-video"></i></button>
               <button class="gm-win__hbtn js-more"><i class="fa-solid fa-ellipsis"></i></button>
               <button class="gm-win__hbtn js-min"><i class="fa-solid fa-minus"></i></button>
               <button class="gm-win__hbtn js-close"><i class="fa-solid fa-xmark"></i></button>
@@ -3263,6 +3268,12 @@
             <textarea class="gm-win__input js-input" placeholder="Aa" rows="1"></textarea>
             <button class="gm-win__send js-send"><i class="fa-solid fa-paper-plane"></i></button>
           </div>`;
+        win.querySelector('.js-call').addEventListener('click', e => {
+          e.stopPropagation();
+          window.startCall && window.startCall(win.dataset.convId);
+        });
+        // turn the button green if a call is already running
+        setTimeout(() => window.callRefresh && window.callRefresh(win.dataset.convId), 0);
         return win;
       }
 
@@ -4039,6 +4050,7 @@
   })();
   </script>
 
+  <script src="{% static 'js/calls.js' %}"></script>
   {% block extra_js %}{% endblock %}
 </body>
 </html>

@@ -1213,6 +1213,9 @@
             <div class="msng__chat-head-status" id="chatHeadStatus">—</div>
           </div>
           <div class="msng__chat-actions">
+            <button class="msng__action-btn" id="callBtn" title="Start call" onclick="startCall()">
+              <i class="fa-solid fa-video"></i>
+            </button>
             <button class="msng__action-btn" id="infoToggleBtn" title="Conversation info">
               <i class="fa-solid fa-circle-info"></i>
             </button>
@@ -3286,6 +3289,7 @@
     }
 
     connectChatWS(convId);
+    window.callOpenConv && window.callOpenConv(convId);
     loadMessages(convId);
   }
 

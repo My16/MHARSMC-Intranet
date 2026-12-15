@@ -169,3 +169,18 @@ PETRU_API_KEY = os.environ.get("PETRU_API_KEY", "")
 # Your curl uses -k (self-signed cert). Best: point this to the CA/cert file.
 # Fallback only if you must: False
 PETRU_VERIFY_SSL = os.environ.get("PETRU_CA_BUNDLE", False) or False
+
+
+
+# call config
+LIVEKIT_URL        = 'wss://livekit.mharsmc.local'
+LIVEKIT_API_URL    = 'https://livekit.mharsmc.local'
+LIVEKIT_API_KEY    = 'APIyxwwSqx5F9Lo'
+LIVEKIT_API_SECRET = 'LSNdl6h8iuqj7OviaI2zkeb5PeLabexTj8Pzhml7MJxA'
+
+
+# LIVEKIT_CA_FILE = r'C:\certs\rootCA.pem'
+
+# LIVEKIT_CA_FILE = r'\\172.31.1.22\Users\Administrator\AppData\Local\mkcert'
+
+LIVEKIT_CA_FILE = BASE_DIR / 'rootCA.pem'

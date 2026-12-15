@@ -1824,3 +1824,17 @@ class PasswordResetOTP(models.Model):
 
     def __str__(self):
         return f'Reset code for {self.user.username}'
+
+
+class CallSession(models.Model):
+    conversation = models.ForeignKey('Conversation', on_delete=models.CASCADE, related_name='calls')
+    started_by   = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name='calls_started')
+    started_at   = models.DateTimeField(auto_now_add=True)
+    ended_at     = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['started_at']
+
+    @property
+    def room(self):
+        return f'call-{self.pk}'

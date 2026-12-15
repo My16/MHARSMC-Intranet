@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from . import calls
 from django.conf import settings
 from django.conf.urls.static import static
 
@@ -144,6 +145,14 @@ urlpatterns = [
     path('notifications/<int:pk>/read/', views.notification_mark_read, name='notification_mark_read'),
 
     
+    # Calls
+    path('messenger/conversations/<int:conv_id>/call/',       calls.call_active, name='call_active'),
+    path('messenger/conversations/<int:conv_id>/call/start/', calls.call_start,  name='call_start'),
+    path('call/<int:call_id>/',         calls.call_window,  name='call_window'),
+    path('call/<int:call_id>/token/',   calls.call_token,   name='call_token'),
+    path('call/<int:call_id>/decline/', calls.call_decline, name='call_decline'),
+    path('call/<int:call_id>/leave/',   calls.call_leave,   name='call_leave'),
+
     # Messenger
     path('messenger/',                                  views.messenger,                name='messenger'),
     path('messenger/users/',                            views.messenger_users,          name='messenger_users'),

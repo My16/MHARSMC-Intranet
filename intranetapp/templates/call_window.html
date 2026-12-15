@@ -1,0 +1,205 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call — {{ title }}</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@600&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+  :root{--green-darkest:#0a1f14;--green-dark:#1a4731;--green-mid:#2d6a4f;--green-accent:#52b788;--green-light:#b7e4c7;--green-pale:#f0f7f2;--white:#fff;--text-primary:#1a2e22;--border:#d4e8da;--shadow-md:0 4px 16px rgba(26,71,49,.12)}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--green-pale);color:var(--text-primary);font-family:'Source Sans 3',sans-serif;height:100vh;display:flex;flex-direction:column}
+  header{background:var(--green-dark);color:var(--white);padding:12px 18px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--green-accent)}
+  header strong{font-family:'EB Garamond',serif;font-size:1.2rem}
+  #status{font-size:.83rem;color:var(--green-light)}
+  #grid{flex:1;min-height:0;display:grid;gap:10px;padding:10px;grid-template-columns:repeat(var(--cols,1),1fr);grid-auto-rows:1fr}
+  .tile{position:relative;background:var(--green-darkest);border:1px solid var(--border);border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:0;box-shadow:var(--shadow-md)}
+  .tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  .tile b{width:72px;height:72px;border-radius:50%;background:var(--green-mid);color:var(--white);display:flex;align-items:center;justify-content:center;font-size:1.6rem}
+  .tile span{position:absolute;left:10px;bottom:10px;background:rgba(10,31,20,.75);color:var(--white);padding:3px 10px;border-radius:20px;font-size:.8rem}
+  .tile.speaking{outline:3px solid var(--green-accent);outline-offset:-3px}
+  footer{background:var(--white);border-top:1px solid var(--border);padding:12px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  button{border:1px solid var(--border);border-radius:24px;padding:10px 18px;cursor:pointer;background:var(--green-pale);color:var(--green-dark);font-family:inherit;font-weight:600}
+  button:hover{background:var(--green-light)}
+  button.off{background:#e5e7eb;border-color:#9ca3af;color:#4b5563}
+  button.off:hover{background:#d1d5db}
+  .tile span i{color:#cbd5e1;margin-left:7px}
+  #hangBtn{background:#c0392b;border-color:#c0392b;color:#fff}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><strong>{{ title }}</strong><span id="status">Connecting…</span></header>
+<div id="grid"></div>
+<div id="audio"></div>
+<footer>
+  <button id="micBtn"><i class="fa-solid fa-microphone"></i> Mic</button>
+  <button id="camBtn"><i class="fa-solid fa-video"></i> Camera</button>
+  <button id="screenBtn"><i class="fa-solid fa-display"></i> Share screen</button>
+  <button id="soundBtn" hidden>Enable sound</button>
+  <button id="prevBtn" hidden>‹ Prev</button>
+  <button id="nextBtn" hidden>Next ›</button>
+  <button id="hangBtn"><i class="fa-solid fa-phone-slash"></i> Hang up</button>
+</footer>
+{% csrf_token %}
+{{ config|json_script:"call-config" }}
+<script src="{% static 'vendor/livekit-client.umd.js' %}"></script>
+<script>
+const cfg = JSON.parse(document.getElementById('call-config').textContent);
+const csrf = document.querySelector('[name=csrfmiddlewaretoken]').value;
+const { Room, RoomEvent, Track } = LivekitClient;
+const room = new Room({ adaptiveStream: true, dynacast: true });
+const $ = id => document.getElementById(id);
+const say = t => $('status').textContent = t;
+const PAGE = 9;
+let page = 0, left = false, ringback = null;
+
+// "calling…" tone the caller hears until the other person answers
+function startRingback() {
+  const ctx = new AudioContext();
+  const tone = () => {
+    if (ctx.state !== 'running') return;
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.frequency.value = 425; gain.gain.value = 0.08;
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 1);
+  };
+  ctx.resume().then(tone).catch(() => {});
+  const timer = setInterval(tone, 3000);
+  ringback = () => { clearInterval(timer); ctx.close(); ringback = null; };
+}
+const stopRingback = () => ringback && ringback();
+
+// crossed-out icon while the mic or camera is off
+function paintButton(id, on, icon, label) {
+  $(id).classList.toggle('off', !on);
+  $(id).innerHTML = '<i class="fa-solid ' + icon + (on ? '' : '-slash') + '"></i> ' + label + (on ? '' : ' off');
+}
+
+function render() {
+  const people = [room.localParticipant, ...room.remoteParticipants.values()];
+  const items = [];
+  for (const p of people) {
+    const screen = p.getTrackPublication(Track.Source.ScreenShare);
+    if (screen && screen.track) items.unshift({ p, pub: screen, label: (p.name || 'You') + ' — screen' });
+    items.push({ p, pub: p.getTrackPublication(Track.Source.Camera), label: p.name || 'You' });
+  }
+  const pages = Math.max(1, Math.ceil(items.length / PAGE));
+  page = Math.min(page, pages - 1);
+  const shown = items.slice(page * PAGE, page * PAGE + PAGE);
+
+  // detach old video first so hidden people stop streaming
+  $('grid').querySelectorAll('video').forEach(v => v.lkTrack && v.lkTrack.detach(v));
+  $('grid').innerHTML = '';
+  $('grid').style.setProperty('--cols', Math.ceil(Math.sqrt(shown.length)));
+  for (const { p, pub, label } of shown) {
+    const tile = document.createElement('div');
+    tile.className = 'tile' + (p.isSpeaking ? ' speaking' : '');
+    tile.dataset.id = p.identity;
+    if (pub && pub.track && !pub.isMuted) {
+      const video = pub.track.attach();
+      video.lkTrack = pub.track;
+      tile.appendChild(video);
+    } else {
+      const initial = document.createElement('b');   // camera off
+      initial.textContent = label.charAt(0).toUpperCase();
+      tile.appendChild(initial);
+    }
+    const name = document.createElement('span');
+    name.textContent = label;
+    if (!pub || pub.source !== Track.Source.ScreenShare) {
+      if (!p.isMicrophoneEnabled) name.insertAdjacentHTML('beforeend', '<i class="fa-solid fa-microphone-slash"></i>');
+      if (!p.isCameraEnabled) name.insertAdjacentHTML('beforeend', '<i class="fa-solid fa-video-slash"></i>');
+    }
+    tile.appendChild(name);
+    $('grid').appendChild(tile);
+  }
+  $('prevBtn').hidden = $('nextBtn').hidden = pages < 2;
+  paintButton('micBtn', room.localParticipant.isMicrophoneEnabled, 'fa-microphone', 'Mic');
+  paintButton('camBtn', room.localParticipant.isCameraEnabled, 'fa-video', 'Camera');
+  if (room.state === 'connected') {
+    say(room.remoteParticipants.size ? people.length + ' in call' : 'Waiting for others…');
+  }
+}
+
+async function toggle(kind) {
+  const lp = room.localParticipant;
+  try {
+    if (kind === 'mic') await lp.setMicrophoneEnabled(!lp.isMicrophoneEnabled);
+    if (kind === 'cam') await lp.setCameraEnabled(!lp.isCameraEnabled);
+    if (kind === 'screen') await lp.setScreenShareEnabled(!lp.isScreenShareEnabled);
+  } catch (e) {
+    if (kind !== 'screen') alert('Could not use your ' + (kind === 'mic' ? 'microphone' : 'camera') + '.');
+  }
+  render();
+}
+
+function leave(message) {
+  if (left) return;
+  left = true;
+  stopRingback();
+  fetch(cfg.leaveUrl, { method: 'POST', keepalive: true, headers: { 'X-CSRFToken': csrf } });
+  room.disconnect();
+  say(message || 'Call ended');
+  setTimeout(() => window.close(), 1500);
+}
+
+room.on(RoomEvent.TrackSubscribed, track => {
+  if (track.kind === 'audio') $('audio').appendChild(track.attach());
+  render();
+});
+room.on(RoomEvent.TrackUnsubscribed, track => {
+  if (track.kind === 'audio') track.detach().forEach(el => el.remove());
+  render();
+});
+room.on(RoomEvent.ParticipantConnected, () => stopRingback());
+[RoomEvent.ParticipantConnected, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted,
+ RoomEvent.TrackUnpublished, RoomEvent.LocalTrackPublished,
+ RoomEvent.LocalTrackUnpublished].forEach(e => room.on(e, () => setTimeout(render)));
+room.on(RoomEvent.ParticipantDisconnected, () => {
+  if (!cfg.isGroup) leave('The other person left'); else render();
+});
+room.on(RoomEvent.ActiveSpeakersChanged, () => {
+  const ids = new Set(room.activeSpeakers.map(p => p.identity));
+  document.querySelectorAll('.tile').forEach(t => t.classList.toggle('speaking', ids.has(t.dataset.id)));
+});
+room.on(RoomEvent.AudioPlaybackStatusChanged, () => $('soundBtn').hidden = room.canPlaybackAudio);
+room.on(RoomEvent.Disconnected, () => { if (!left) say('Disconnected. Close this window and join again.'); });
+
+$('micBtn').onclick = () => toggle('mic');
+$('camBtn').onclick = () => toggle('cam');
+$('screenBtn').onclick = () => toggle('screen');
+$('soundBtn').onclick = () => room.startAudio();
+$('prevBtn').onclick = () => { page = Math.max(0, page - 1); render(); };
+$('nextBtn').onclick = () => { page++; render(); };
+$('hangBtn').onclick = () => leave();
+window.addEventListener('pagehide', () => {
+  if (!left && room.state === 'connected') leave();
+});
+
+(async () => {
+  try {
+    const res = await fetch(cfg.tokenUrl, { method: 'POST', headers: { 'X-CSRFToken': csrf } });
+    const data = await res.json();
+    if (!res.ok) { say(data.error || 'Cannot join'); return; }
+    await room.connect(cfg.url, data.token);
+    render();
+    if (!cfg.startMuted) {
+      // a missing camera or mic must not stop the call
+      try { await room.localParticipant.setMicrophoneEnabled(true); } catch (e) {}
+      if (!cfg.isGroup) { try { await room.localParticipant.setCameraEnabled(true); } catch (e) {} }
+      render();
+    }
+    if (cfg.isCaller && !cfg.isGroup) {
+      if (!room.remoteParticipants.size) startRingback();
+      setTimeout(() => { if (!room.remoteParticipants.size) leave('No answer'); }, cfg.ringSeconds * 1000);
+    }
+  } catch (e) {
+    say('Error: ' + e.message);
+  }
+})();
+</script>
+</body>
+</html>

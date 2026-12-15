@@ -66,6 +66,9 @@ class NotificationConsumer(AsyncWebsocketConsumer):
             'unread_count':  event['unread_count'],
         }))
 
+    async def call_event(self, event):
+        await self.send(text_data=json.dumps(event['data']))
+
     async def new_chat_message(self, event):
         await self.send(text_data=json.dumps({
             'type':             'new_chat_message',
